@@ -1,0 +1,77 @@
+package com.mao.mao;
+
+/** Gestos, sem Android. Só polegar e indicador são lidos. */
+final class Logic {
+    enum Pose { NONE, FIST, PINCH, DRAG, VOL_UP, VOL_DOWN }
+    enum Event { NONE, CLICK, DOUBLE, LONG, DRAG, VOL_UP, VOL_DOWN }
+
+    private static float dist(float[] w, int a, int b) {
+        float x = w[3 * a] - w[3 * b], y = w[3 * a + 1] - w[3 * b + 1], z = w[3 * a + 2] - w[3 * b + 2];
+        return (float) Math.sqrt(x * x + y * y + z * z);
+    }
+
+    /** img: 21 pontos da imagem (x,y,z); w: 21 pontos 3D em metros. */
+    static Pose classify(float[] img, float[] w, Pose before) {
+        float palm = Math.max(dist(w, 0, 5), 1e-4f);
+        float dot = 0;
+        for (int n = 0; n < 3; n++) dot += (w[18 + n] - w[15 + n]) * (w[24 + n] - w[18 + n]);
+        boolean index = dot / Math.max(dist(w, 5, 6) * dist(w, 6, 8), 1e-6f)
+            > (before == Pose.DRAG ? 0.2f : 0.5f);
+        boolean thumb = dist(w, 4, 5) > palm * 0.55f;
+        if (dist(w, 0, 8) > palm * 1.15f
+            && dist(w, 4, 8) < palm * (before == Pose.PINCH ? 0.45f : 0.3f)) return Pose.PINCH;
+        if (index) return thumb ? Pose.NONE : Pose.DRAG;
+        float dx = img[12] - img[6], dy = img[13] - img[7];
+        float size = (float) Math.hypot(img[15] - img[0], img[16] - img[1]);
+        if (thumb && Math.abs(dy) > Math.abs(dx) * 1.2f && Math.abs(dy) > size * 0.4f)
+            return dy < 0 ? Pose.VOL_UP : Pose.VOL_DOWN;
+        return Pose.FIST;
+    }
+
+    Pose pose = Pose.NONE;
+    float x = 0.5f, y = 0.5f, startX, startY;
+    private Pose candidate = Pose.NONE;
+    private int count;
+    private long candAt, since, tapAt = -9999;
+    private boolean done;
+    private float tapX, tapY;
+
+    void reset() { pose = candidate = Pose.NONE; count = 0; done = false; tapAt = -9999; }
+
+    /** Cancela clique e arraste do gesto atual (usado pelo zoom). */
+    void consume() { done = true; }
+
+    Event update(Pose raw, float nx, float ny, int stability, long ms) {
+        if (raw == pose && (pose == Pose.FIST || pose == Pose.DRAG)) {
+            float d = (float) Math.hypot(nx - x, ny - y);
+            if (d > stability * 0.004f) {
+                float a = Math.min(1f, (0.55f - stability * 0.12f) + d * 8f);
+                x += (nx - x) * a;
+                y += (ny - y) * a;
+            }
+        }
+        if (raw == candidate) count++; else { candidate = raw; count = 1; candAt = ms; }
+        if (raw != pose) {
+            if (count < 2 || ms - candAt < 60) return Event.NONE;
+            Event e = Event.NONE;
+            if (pose == Pose.PINCH && !done) {
+                if (ms - tapAt < 700 && Math.hypot(x - tapX, y - tapY) < 0.08) {
+                    e = Event.DOUBLE; tapAt = -9999; x = tapX; y = tapY;
+                } else {
+                    e = Event.CLICK; tapAt = ms; tapX = x; tapY = y;
+                }
+            } else if (pose == Pose.DRAG && !done && Math.hypot(x - startX, y - startY) > 0.08) {
+                e = Event.DRAG;
+            }
+            pose = raw; since = ms; done = false;
+            if (raw == Pose.DRAG) { startX = x; startY = y; }
+            return e;
+        }
+        if (pose == Pose.PINCH && !done && ms - since >= 1000) { done = true; return Event.LONG; }
+        if ((pose == Pose.VOL_UP || pose == Pose.VOL_DOWN) && ms - since >= 500) {
+            since = ms;
+            return pose == Pose.VOL_UP ? Event.VOL_UP : Event.VOL_DOWN;
+        }
+        return Event.NONE;
+    }
+}
