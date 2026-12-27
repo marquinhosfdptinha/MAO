@@ -28,6 +28,22 @@ final class Logic {
         return Pose.FIST;
     }
 
+    /** Filtro 1€ (Casiez): parado treme pouco, rápido quase sem atraso. */
+    private static final class OneEuro {
+        private float x, dx;
+        private long t = -1;
+        private static float alpha(float cut, float dt) { return 1f / (1f + 1f / (6.2832f * cut * dt)); }
+        float filter(float v, float minCut, long ms) {
+            if (t < 0) { x = v; t = ms; return v; }
+            float dt = Math.max(ms - t, 1) / 1000f;
+            t = ms;
+            dx += alpha(1f, dt) * ((v - x) / dt - dx);
+            x += alpha(minCut + 8f * Math.abs(dx), dt) * (v - x);
+            return x;
+        }
+    }
+    private OneEuro fx = new OneEuro(), fy = new OneEuro();
+
     Pose pose = Pose.NONE;
     float x = 0.5f, y = 0.5f, startX, startY;
     private Pose candidate = Pose.NONE;
@@ -36,19 +52,16 @@ final class Logic {
     private boolean done;
     private float tapX, tapY;
 
-    void reset() { pose = candidate = Pose.NONE; count = 0; done = false; tapAt = -9999; }
+    void reset() { pose = candidate = Pose.NONE; count = 0; done = false; tapAt = -9999; fx = new OneEuro(); fy = new OneEuro(); }
 
     /** Cancela clique e arraste do gesto atual (usado pelo zoom). */
     void consume() { done = true; }
 
     Event update(Pose raw, float nx, float ny, int stability, long ms) {
         if (raw == pose && (pose == Pose.FIST || pose == Pose.DRAG)) {
-            float d = (float) Math.hypot(nx - x, ny - y);
-            if (d > stability * 0.004f) {
-                float a = Math.min(1f, (0.55f - stability * 0.12f) + d * 8f);
-                x += (nx - x) * a;
-                y += (ny - y) * a;
-            }
+            float cut = stability == 0 ? 3f : stability == 1 ? 1.5f : stability == 2 ? 0.8f : 0.4f;
+            x = fx.filter(nx, cut, ms);
+            y = fy.filter(ny, cut, ms);
         }
         if (raw == candidate) count++; else { candidate = raw; count = 1; candAt = ms; }
         if (raw != pose) {

@@ -29,7 +29,7 @@ public class MainActivity extends Activity {
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(40, 80, 40, 80);
         TextView title = new TextView(this);
-        title.setText("MAO v2");
+        title.setText("MAO v3");
         title.setTextSize(28);
         page.addView(title);
         button(() -> "1. Ativar acessibilidade",
@@ -41,9 +41,9 @@ public class MainActivity extends Activity {
             prefs.edit().putInt("point", next).apply();
         });
         cycle("Estabilidade", "stability", 4, 1);
-        cycle("Mão 3D (0 = não, 1 = sim)", "mesh", 2, 0);
+        cycle("Mão (0 = nada, 1 = linhas, 2 = 3D)", "view", 3, 1);
         cycle("Transparência (x25%)", "clear", 4, 0);
-        cycle("Zoom 2 mãos (1 = sim; 0 dá mais FPS)", "two", 2, 1);
+        cycle("Zoom 2 mãos (1 = sim, mais pesado)", "two", 2, 0);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(page);
         setContentView(scroll);

@@ -25,6 +25,8 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.SystemClock;
+import android.util.Range;
+import android.util.Size;
 import android.util.Log;
 import android.view.Display;
 import com.google.mediapipe.framework.image.BitmapImageBuilder;
@@ -39,11 +41,14 @@ import java.nio.ByteBuffer;
 import java.util.Collections;
 
 public class HandService extends Service {
-    private static final int W = 640, H = 480;
+    private int W = 640, H = 480, camFps = 30;
+    private Range<Integer> range;
+    private byte[] yd, ud, vd;
+    private long convSum, inferSum;
     private final Logic[] hands = {new Logic(), new Logic()};
     private final float[][] wrist = new float[2][2];
     private final long[] seen = new long[2];
-    private final int[] pixels = new int[W * H];
+    private int[] pixels;
     private HandlerThread thread;
     private Handler handler;
     private CameraDevice camera;
@@ -102,6 +107,24 @@ public class HandService extends Service {
                 Integer facing = c.get(CameraCharacteristics.LENS_FACING);
                 if (facing == null || facing != CameraCharacteristics.LENS_FACING_FRONT) continue;
                 sensor = c.get(CameraCharacteristics.SENSOR_ORIENTATION);
+                // menor tamanho 4:3 a partir de 320: o modelo reduz a imagem mesmo
+                W = 640; H = 480;
+                for (Size s : c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                        .getOutputSizes(ImageFormat.YUV_420_888)) {
+                    if (s.getWidth() >= 320 && s.getWidth() < W && s.getWidth() * 3 == s.getHeight() * 4) {
+                        W = s.getWidth(); H = s.getHeight();
+                    }
+                }
+                pixels = new int[W * H];
+                frame = null;
+                range = null;
+                for (Range<Integer> r : c.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)) {
+                    int up = r.getUpper();
+                    if (up > 60) continue;
+                    if (range == null || up > range.getUpper()
+                        || (up == range.getUpper() && r.getLower() > range.getLower())) range = r;
+                }
+                camFps = range == null ? 30 : range.getUpper();
                 reader = ImageReader.newInstance(W, H, ImageFormat.YUV_420_888, 2);
                 reader.setOnImageAvailableListener(this::onImage, handler);
                 opening = true;
@@ -123,6 +146,7 @@ public class HandService extends Service {
         try {
             CaptureRequest.Builder b = d.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
             b.addTarget(reader.getSurface());
+            if (range != null) b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, range);
             d.createCaptureSession(Collections.singletonList(reader.getSurface()),
                 new CameraCaptureSession.StateCallback() {
                     @Override public void onConfigured(CameraCaptureSession s) {
@@ -177,15 +201,24 @@ public class HandService extends Service {
         Image.Plane[] p = image.getPlanes();
         ByteBuffer yb = p[0].getBuffer(), ub = p[1].getBuffer(), vb = p[2].getBuffer();
         int yRow = p[0].getRowStride(), uvRow = p[1].getRowStride(), uvStep = p[1].getPixelStride();
+        int ny = yb.remaining(), nu = ub.remaining(), nv = vb.remaining();
+        if (yd == null || yd.length < ny) yd = new byte[ny];
+        if (ud == null || ud.length < nu) ud = new byte[nu];
+        if (vd == null || vd.length < nv) vd = new byte[nv];
+        yb.get(yd, 0, ny); ub.get(ud, 0, nu); vb.get(vd, 0, nv); // cópia em bloco
         for (int row = 0; row < H; row++) {
-            for (int col = 0; col < W; col++) {
-                int l = yb.get(row * yRow + col) & 255;
-                int c = (row / 2) * uvRow + (col / 2) * uvStep;
-                int u = (ub.get(c) & 255) - 128, v = (vb.get(c) & 255) - 128;
-                int r = Math.max(0, Math.min(255, l + ((1436 * v) >> 10)));
-                int g = Math.max(0, Math.min(255, l - ((352 * u + 731 * v) >> 10)));
-                int b = Math.max(0, Math.min(255, l + ((1815 * u) >> 10)));
-                pixels[base + col * sx + row * sy] = 0xFF000000 | (r << 16) | (g << 8) | b;
+            int src = row * yRow, c = (row >> 1) * uvRow, dst = base + row * sy;
+            for (int col = 0; col < W; col += 2, c += uvStep) {
+                int u = (ud[c] & 255) - 128, v = (vd[c] & 255) - 128;
+                int dr = (1436 * v) >> 10, dg = (352 * u + 731 * v) >> 10, db = (1815 * u) >> 10;
+                for (int k = 0; k < 2; k++, dst += sx) {
+                    int l = yd[src++] & 255;
+                    int r = l + dr, g = l - dg, b = l + db;
+                    r = r < 0 ? 0 : r > 255 ? 255 : r;
+                    g = g < 0 ? 0 : g > 255 ? 255 : g;
+                    b = b < 0 ? 0 : b > 255 ? 255 : b;
+                    pixels[dst] = 0xFF000000 | (r << 16) | (g << 8) | b;
+                }
             }
         }
         int width = turn % 180 == 0 ? W : H, height = turn % 180 == 0 ? H : W;
@@ -198,9 +231,11 @@ public class HandService extends Service {
     private void onImage(ImageReader source) {
         try (Image image = source.acquireLatestImage()) {
             if (image == null || CursorService.instance == null) return;
-            int count = prefs.getInt("two", 1);
+            int count = prefs.getInt("two", 0);
             if (detector == null || count != two) createDetector(count);
+            long t = SystemClock.uptimeMillis();
             convert(image);
+            convSum += SystemClock.uptimeMillis() - t;
         }
         long ms = Math.max(SystemClock.uptimeMillis(), lastMs + 1);
         lastMs = ms;
@@ -214,7 +249,12 @@ public class HandService extends Service {
             return;
         }
         frames++;
-        if (ms - fpsAt >= 1000) { fps = "FPS " + frames; frames = 0; fpsAt = ms; }
+        inferSum += SystemClock.uptimeMillis() - ms;
+        if (ms - fpsAt >= 1000) {
+            fps = "FPS " + frames + " cam " + camFps + " conv " + convSum / frames + "ms mao "
+                + inferSum / frames + "ms " + (gpu ? "GPU" : "CPU");
+            frames = 0; convSum = 0; inferSum = 0; fpsAt = ms;
+        }
         process(result, ms);
     }
 
@@ -250,7 +290,7 @@ public class HandService extends Service {
             cursor.act(e, logic.startX, logic.startY, logic.x, logic.y);
             if (s == 0 || n == 1) {
                 cursor.show(logic.x, logic.y, logic.pose, fps, img, point,
-                    prefs.getInt("mesh", 0) == 1, prefs.getInt("clear", 0));
+                    prefs.getInt("view", 1), prefs.getInt("clear", 0));
             }
         }
         for (int s = 0; s < 2; s++) {

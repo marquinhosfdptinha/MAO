@@ -56,14 +56,15 @@ public class CursorService extends AccessibilityService {
         pointer.post(() -> { pointer.setVisibility(View.INVISIBLE); hand.setVisibility(View.INVISIBLE); });
     }
 
-    void show(float x, float y, Logic.Pose pose, String fps, float[] img, int point, boolean mesh, int clear) {
+    void show(float x, float y, Logic.Pose pose, String fps, float[] img, int point, int mode, int clear) {
         pointer.post(() -> {
             pointer.x = x; pointer.y = y;
-            pointer.text = "MAO v2  " + fps + "  " + (pose == Logic.Pose.NONE ? "" : pose.name());
+            pointer.text = "MAO v3  " + fps + "  " + (pose == Logic.Pose.NONE ? "" : pose.name());
             pointer.setVisibility(View.VISIBLE);
             pointer.invalidate();
-            hand.setVisibility(mesh ? View.VISIBLE : View.INVISIBLE);
-            if (!mesh) return;
+            hand.setVisibility(mode > 0 ? View.VISIBLE : View.INVISIBLE);
+            if (mode == 0) return;
+            hand.mode = mode;
             float alpha = 1f - clear * 0.25f;
             if (handParams.alpha != alpha) { handParams.alpha = alpha; windows.updateViewLayout(hand, handParams); }
             hand.set(img, point, x, y);
@@ -141,13 +142,23 @@ public class CursorService extends AccessibilityService {
         private final int[] colors = new int[verts.length];
         private final Paint paint = new Paint();
         private float[] p;
+        int mode = 1;
+        // palma em triângulo, polegar saindo do pulso, indicador saindo do topo
+        private static final int[] LINES = {0,5, 5,17, 17,0, 0,1, 1,2, 2,3, 3,4, 5,6, 6,7, 7,8};
+        private final float[] line = new float[LINES.length * 2];
+        private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         private int point, n;
         private float x, y;
 
         Hand(Context c) { super(c); }
 
         void set(float[] points, int chosen, float cx, float cy) {
-            p = points; point = chosen; x = cx; y = cy;
+            if (p == null) p = points.clone();
+            else for (int i = 0; i < p.length; i++) { // suaviza o tremor das linhas
+                float d = points[i] - p[i];
+                p[i] += d * Math.min(1f, 0.4f + Math.abs(d) * 20f);
+            }
+            point = chosen; x = cx; y = cy;
             invalidate();
         }
 
@@ -156,6 +167,17 @@ public class CursorService extends AccessibilityService {
             float scale = getWidth() * 1.1f;
             float ox = x * getWidth() - p[3 * point] * scale, oy = y * getHeight() - p[3 * point + 1] * scale;
             float palm = (float) Math.hypot(p[27] - p[0], p[28] - p[1]) * scale;
+            if (mode == 1) {
+                for (int i = 0; i < LINES.length; i++) {
+                    line[2 * i] = ox + p[3 * LINES[i]] * scale;
+                    line[2 * i + 1] = oy + p[3 * LINES[i] + 1] * scale;
+                }
+                stroke.setColor(0xFF00FF66);
+                stroke.setStrokeWidth(5);
+                stroke.setStrokeCap(Paint.Cap.ROUND);
+                c.drawLines(line, stroke);
+                return;
+            }
             n = 0;
             // do fim para o começo: palma primeiro, indicador e polegar por cima
             for (int i = BONES.length - 2; i >= 0; i -= 2) {
