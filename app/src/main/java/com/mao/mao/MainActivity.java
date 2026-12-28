@@ -29,7 +29,7 @@ public class MainActivity extends Activity {
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(40, 80, 40, 80);
         TextView title = new TextView(this);
-        title.setText("MAO v4");
+        title.setText("MAO v5");
         title.setTextSize(28);
         page.addView(title);
         button(() -> "1. Ativar acessibilidade",

@@ -2,7 +2,7 @@ package com.mao.mao;
 
 /** Gestos, sem Android. Polegar, indicador e médio. */
 final class Logic {
-    enum Pose { NONE, FIST, PINCH, VOL_UP, VOL_DOWN }
+    enum Pose { NONE, FIST, PINCH, DRAG, VOL_UP, VOL_DOWN }
     enum Event { NONE, CLICK, DOUBLE, LONG, DRAG, VOL_UP, VOL_DOWN }
 
     private static float dist(float[] w, int a, int b) {
@@ -18,6 +18,13 @@ final class Logic {
         // pinça: médio + polegar (no punho o médio fica perto do pulso e não conta)
         if (dist(w, 0, 12) > palm * 1.1f
             && dist(w, 4, 12) < palm * (before == Pose.PINCH ? 0.45f : 0.3f)) return Pose.PINCH;
+        // indicador e médio esticados + polegar fechado: arrastar
+        float mid = (w[30] - w[27]) * (w[36] - w[30]) + (w[31] - w[28]) * (w[37] - w[31])
+            + (w[32] - w[29]) * (w[38] - w[32]);
+        float bend = before == Pose.DRAG ? 0.2f : 0.5f;
+        if (dot / Math.max(dist(w, 5, 6) * dist(w, 6, 8), 1e-6f) > bend
+            && mid / Math.max(dist(w, 9, 10) * dist(w, 10, 12), 1e-6f) > bend
+            && dist(w, 4, 5) < palm * (before == Pose.DRAG ? 0.7f : 0.55f)) return Pose.DRAG;
         // indicador esticado: aponta
         if (dot / Math.max(dist(w, 5, 6) * dist(w, 6, 8), 1e-6f) > 0.2f) return Pose.NONE;
         boolean thumb = dist(w, 4, 5) > palm * 0.55f;
@@ -49,42 +56,38 @@ final class Logic {
     private Pose candidate = Pose.NONE;
     private int count;
     private long candAt, since, tapAt = -9999;
-    private boolean done, dragging;
+    private boolean done;
     private float tapX, tapY;
 
-    void reset() { pose = candidate = Pose.NONE; count = 0; done = dragging = false; tapAt = -9999; fx = new OneEuro(); fy = new OneEuro(); }
+    void reset() { pose = candidate = Pose.NONE; count = 0; done = false; tapAt = -9999; fx = new OneEuro(); fy = new OneEuro(); }
 
     /** Cancela clique e arraste do gesto atual (usado pelo zoom). */
     void consume() { done = true; }
 
     Event update(Pose raw, float nx, float ny, int stability, long ms) {
         float cut = stability == 0 ? 3f : stability == 1 ? 1.5f : stability == 2 ? 0.8f : 0.4f;
-        if (raw == pose && pose == Pose.NONE) {
+        if (raw == pose && (pose == Pose.NONE || pose == Pose.DRAG)) {
             x = fx.filter(nx, cut, ms);
             y = fy.filter(ny, cut, ms);
-        } else if (raw == pose && pose == Pose.PINCH && !done) {
-            // cursor fica parado na pinça; só solta se a mão andar de verdade (arrastar)
-            float px = fx.filter(nx, cut, ms), py = fy.filter(ny, cut, ms);
-            if (dragging || Math.hypot(px - startX, py - startY) > 0.08) { dragging = true; x = px; y = py; }
         }
         if (raw == candidate) count++; else { candidate = raw; count = 1; candAt = ms; }
         if (raw != pose) {
             if (count < 2 || ms - candAt < 60) return Event.NONE;
             Event e = Event.NONE;
-            if (pose == Pose.PINCH && !done && dragging) {
-                e = Event.DRAG;
-            } else if (pose == Pose.PINCH && !done) {
+            if (pose == Pose.PINCH && !done) {
                 if (ms - tapAt < 700 && Math.hypot(x - tapX, y - tapY) < 0.08) {
                     e = Event.DOUBLE; tapAt = -9999; x = tapX; y = tapY;
                 } else {
                     e = Event.CLICK; tapAt = ms; tapX = x; tapY = y;
                 }
+            } else if (pose == Pose.DRAG && Math.hypot(x - startX, y - startY) > 0.03) {
+                e = Event.DRAG;
             }
-            pose = raw; since = ms; done = dragging = false;
-            if (raw == Pose.PINCH) { startX = x; startY = y; }
+            pose = raw; since = ms; done = false;
+            if (raw == Pose.DRAG) { startX = x; startY = y; }
             return e;
         }
-        if (pose == Pose.PINCH && !done && !dragging && ms - since >= 1000) { done = true; return Event.LONG; }
+        if (pose == Pose.PINCH && !done && ms - since >= 1000) { done = true; return Event.LONG; }
         if ((pose == Pose.VOL_UP || pose == Pose.VOL_DOWN) && ms - since >= 500) {
             since = ms;
             return pose == Pose.VOL_UP ? Event.VOL_UP : Event.VOL_DOWN;

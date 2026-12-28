@@ -62,7 +62,7 @@ public class CursorService extends AccessibilityService {
         pointer.post(() -> {
             pointer.x = x; pointer.y = y;
             pointer.pinch = pose == Logic.Pose.PINCH;
-            pointer.text = "MAO v4  " + fps + "  " + (pose == Logic.Pose.NONE ? "" : pose.name());
+            pointer.text = "MAO v5  " + fps + "  " + (pose == Logic.Pose.NONE ? "" : pose.name());
             pointer.setVisibility(View.VISIBLE);
             pointer.invalidate();
             hand.setVisibility(mode > 0 ? View.VISIBLE : View.INVISIBLE);
