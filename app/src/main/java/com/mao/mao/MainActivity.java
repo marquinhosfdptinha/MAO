@@ -29,18 +29,19 @@ public class MainActivity extends Activity {
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(40, 80, 40, 80);
         TextView title = new TextView(this);
-        title.setText("MAO v3");
+        title.setText("MAO v4");
         title.setTextSize(28);
         page.addView(title);
         button(() -> "1. Ativar acessibilidade",
             () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         button(() -> "2. Ligar câmera", this::start);
         button(() -> "Desligar câmera", () -> stopService(new Intent(this, HandService.class)));
-        button(() -> "Cursor: " + NAMES[prefs.getInt("point", 5)], () -> {
-            int next = (prefs.getInt("point", 5) + 1) % POINTS.length;
-            prefs.edit().putInt("point", next).apply();
+        button(() -> "Cursor: " + NAMES[prefs.getInt("point2", 8)], () -> {
+            int next = (prefs.getInt("point2", 8) + 1) % POINTS.length;
+            prefs.edit().putInt("point2", next).apply();
         });
         cycle("Estabilidade", "stability", 4, 1);
+        cycle("Sensibilidade (maior = menos movimento)", "sens", 4, 1);
         cycle("Mão (0 = nada, 1 = linhas, 2 = 3D)", "view", 3, 1);
         cycle("Transparência (x25%)", "clear", 4, 0);
         cycle("Zoom 2 mãos (1 = sim, mais pesado)", "two", 2, 0);

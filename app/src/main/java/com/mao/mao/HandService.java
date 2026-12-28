@@ -41,6 +41,7 @@ import java.nio.ByteBuffer;
 import java.util.Collections;
 
 public class HandService extends Service {
+    private static final float[] BOXES = {0.6f, 0.45f, 0.35f, 0.25f};
     private int W = 640, H = 480, camFps = 30;
     private Range<Integer> range;
     private byte[] yd, ud, vd;
@@ -56,7 +57,7 @@ public class HandService extends Service {
     private HandLandmarker detector;
     private Bitmap frame;
     private SharedPreferences prefs;
-    private int sensor = 270, two = -1, frames;
+    private int sensor = 270, two = -1, frames, lastTurn = -1;
     private boolean gpu = true, opening;
     private long fpsAt, lastMs, zoomAt;
     private double span;
@@ -193,7 +194,14 @@ public class HandService extends Service {
     /** YUV para bitmap já girado e espelhado. */
     private void convert(Image image) {
         Display display = getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
-        int turn = (sensor - display.getRotation() * 90 + 360) % 360;
+        // câmera frontal: soma a rotação da tela (com menos, a paisagem fica invertida)
+        int turn = (sensor + display.getRotation() * 90) % 360;
+        if (turn != lastTurn) {
+            lastTurn = turn;
+            hands[0].reset();
+            hands[1].reset();
+            seen[0] = seen[1] = 0;
+        }
         int base = W - 1, sx = -1, sy = W;
         if (turn == 90) { base = 0; sx = H; sy = 1; }
         else if (turn == 180) { base = (H - 1) * W; sx = 1; sy = -W; }
@@ -263,7 +271,7 @@ public class HandService extends Service {
         if (cursor == null) return;
         int n = Math.min(result.landmarks().size(), 2);
         float ratio = frame.getHeight() / (float) frame.getWidth();
-        int point = MainActivity.POINTS[prefs.getInt("point", 5)];
+        int point = MainActivity.POINTS[prefs.getInt("point2", 8)];
         boolean[] used = new boolean[2];
         float[][] at = new float[2][2];
         for (int h = 0; h < n; h++) {
@@ -282,8 +290,11 @@ public class HandService extends Service {
             used[s] = true;
             wrist[s][0] = img[0]; wrist[s][1] = img[1]; seen[s] = ms;
             at[s][0] = img[3 * point]; at[s][1] = img[3 * point + 1];
-            float nx = Math.max(0, Math.min(1, (at[s][0] - 0.2f) / 0.6f));
-            float ny = Math.max(0, Math.min(1, (at[s][1] / ratio - 0.2f) / 0.6f));
+            // área útil da câmera: menor = menos movimento do braço
+            float box = BOXES[prefs.getInt("sens", 1)] * Math.min(1f, ratio);
+            float bw = box * (ratio > 1 ? 1f : 1.25f), bh = box * (ratio > 1 ? 1.25f : 1f);
+            float nx = Math.max(0, Math.min(1, (at[s][0] - 0.5f) / bw + 0.5f));
+            float ny = Math.max(0, Math.min(1, (at[s][1] - 0.55f * ratio) / bh + 0.5f));
             Logic logic = hands[s];
             Logic.Event e = logic.update(Logic.classify(img, w, logic.pose), nx, ny,
                 prefs.getInt("stability", 1), ms);
@@ -301,7 +312,7 @@ public class HandService extends Service {
     }
 
     private void zoom(CursorService cursor, boolean both, float[][] at, long ms) {
-        if (!both || hands[0].pose != Logic.Pose.DRAG || hands[1].pose != Logic.Pose.DRAG) { span = 0; return; }
+        if (!both || hands[0].pose != Logic.Pose.PINCH || hands[1].pose != Logic.Pose.PINCH) { span = 0; return; }
         hands[0].consume();
         hands[1].consume();
         double now = Math.max(Math.hypot(at[0][0] - at[1][0], at[0][1] - at[1][1]), 0.01);

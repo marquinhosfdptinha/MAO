@@ -39,6 +39,7 @@ public class CursorService extends AccessibilityService {
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                 | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT);
+        p.setFitInsetsTypes(0); // tela inteira nas duas rotações, senão o toque sai deslocado
         p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         return p;
     }
@@ -61,7 +62,7 @@ public class CursorService extends AccessibilityService {
         pointer.post(() -> {
             pointer.x = x; pointer.y = y;
             pointer.pinch = pose == Logic.Pose.PINCH;
-            pointer.text = "MAO v3  " + fps + "  " + (pose == Logic.Pose.NONE ? "" : pose.name());
+            pointer.text = "MAO v4  " + fps + "  " + (pose == Logic.Pose.NONE ? "" : pose.name());
             pointer.setVisibility(View.VISIBLE);
             pointer.invalidate();
             hand.setVisibility(mode > 0 ? View.VISIBLE : View.INVISIBLE);
@@ -131,6 +132,7 @@ public class CursorService extends AccessibilityService {
 
         Pointer(Context c) { super(c); }
 
+        /** Mira: 4 traços em +, centro vazio. No clique eles se juntam e viram bola. */
         @Override protected void onDraw(Canvas c) {
             float px = x * getWidth(), py = y * getHeight();
             boolean closed = pinch || SystemClock.uptimeMillis() < clickUntil;
@@ -138,7 +140,7 @@ public class CursorService extends AccessibilityService {
             gap += (target - gap) * 0.5f;
             if (Math.abs(target - gap) < 0.5f) gap = target;
             paint.setStrokeCap(Paint.Cap.ROUND);
-            paint.setColor(Color.BLACK);
+            paint.setColor(Color.BLACK); // contorno, pra aparecer em fundo claro
             paint.setStrokeWidth(10);
             cross(c, px, py);
             if (closed) c.drawCircle(px, py, 13, paint);
@@ -161,17 +163,17 @@ public class CursorService extends AccessibilityService {
         }
     }
 
-    /** Mão 3D: tubos só no polegar, indicador e palma. Os outros dedos são só a base. */
+    /** Mão 3D: tubos no polegar, indicador, médio e palma. */
     private static final class Hand extends View {
         private static final int SIDES = 6;
-        private static final int[] BONES = {0,1, 1,2, 2,3, 3,4, 5,6, 6,7, 7,8, 0,5, 0,9, 0,13, 0,17, 5,9, 9,13, 13,17};
+        private static final int[] BONES = {0,1, 1,2, 2,3, 3,4, 5,6, 6,7, 7,8, 9,10, 10,11, 11,12, 0,5, 0,9, 0,13, 0,17, 5,9, 9,13, 13,17};
         private final float[] verts = new float[BONES.length / 2 * SIDES * 12];
         private final int[] colors = new int[verts.length];
         private final Paint paint = new Paint();
         private float[] p;
         int mode = 1;
         // palma em triângulo, polegar saindo do pulso, indicador saindo do topo
-        private static final int[] LINES = {0,5, 5,17, 17,0, 0,1, 1,2, 2,3, 3,4, 5,6, 6,7, 7,8};
+        private static final int[] LINES = {0,5, 5,17, 17,0, 0,1, 1,2, 2,3, 3,4, 5,6, 6,7, 7,8, 9,10, 10,11, 11,12};
         private final float[] line = new float[LINES.length * 2];
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         private int point, n;
@@ -191,7 +193,7 @@ public class CursorService extends AccessibilityService {
 
         @Override protected void onDraw(Canvas c) {
             if (p == null) return;
-            float scale = getWidth() * 1.1f;
+            float scale = Math.min(getWidth(), getHeight()) * 1.1f;
             float ox = x * getWidth() - p[3 * point] * scale, oy = y * getHeight() - p[3 * point + 1] * scale;
             float palm = (float) Math.hypot(p[27] - p[0], p[28] - p[1]) * scale;
             if (mode == 1) {

@@ -1,9 +1,9 @@
-# MAO v3
-- Só polegar e indicador contam. Médio, anelar e mínimo: só a base.
-- Punho (indicador fechado): move o cursor.
-- Pinça: clique; duas seguidas: duplo; 1 s parada: toque longo.
-- Só indicador, polegar abaixado: arrastar. L: nada.
-- Polegar pra cima/baixo: volume.
-- Dois indicadores: afastar/juntar = zoom.
+# MAO v4
+- Polegar, indicador e médio contam. Anelar e mínimo: só a base.
+- Ponta do indicador esticado: move o cursor.
+- Pinça médio + polegar: clique; duas seguidas: duplo; 1 s parada: toque longo; pinça e mover: arrastar.
+- Punho com polegar pra cima/baixo: volume.
+- Pinça nas duas mãos: afastar/juntar = zoom.
+- Retrato e paisagem. Sensibilidade ajustável.
 - Esqueleto de linhas (palma em triângulo) ou mão 3D, com transparência, ponto do cursor, estabilidade, FPS na tela.
 - NÃO existe bloqueio, voltar, início, recentes nem notificações.
