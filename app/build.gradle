@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'com.mao.mao'
     compileSdk 34
-    defaultConfig { applicationId 'com.mao.mao'; minSdk 30; targetSdk 34; versionCode 5; versionName '5.0' }
+    defaultConfig { applicationId 'com.mao.mao'; minSdk 30; targetSdk 34; versionCode 7; versionName '7.0' }
     buildTypes { debug { debuggable false } } // sem isso o Java roda muito mais lento
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }

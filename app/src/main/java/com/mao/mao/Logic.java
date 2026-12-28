@@ -10,6 +10,11 @@ final class Logic {
         return (float) Math.sqrt(x * x + y * y + z * z);
     }
 
+    /** Distância na imagem (só x,y). */
+    private static float flat(float[] p, int a, int b) {
+        return (float) Math.hypot(p[3 * a] - p[3 * b], p[3 * a + 1] - p[3 * b + 1]);
+    }
+
     /** img: 21 pontos da imagem (x,y,z); w: 21 pontos 3D em metros. */
     static Pose classify(float[] img, float[] w, Pose before) {
         float palm = Math.max(dist(w, 0, 5), 1e-4f);
@@ -17,7 +22,10 @@ final class Logic {
         for (int n = 0; n < 3; n++) dot += (w[18 + n] - w[15 + n]) * (w[24 + n] - w[18 + n]);
         // pinça: médio + polegar (no punho o médio fica perto do pulso e não conta)
         if (dist(w, 0, 12) > palm * 1.1f
-            && dist(w, 4, 12) < palm * (before == Pose.PINCH ? 0.45f : 0.3f)) return Pose.PINCH;
+            && dist(w, 4, 12) < palm * (before == Pose.PINCH ? 0.45f : 0.3f)
+            // as pontas também precisam estar juntas na imagem (o 3D sozinho dá clique falso)
+            && flat(img, 4, 12) < Math.max(flat(img, 0, 5), flat(img, 5, 17))
+                * (before == Pose.PINCH ? 0.55f : 0.4f)) return Pose.PINCH;
         // indicador e médio esticados + polegar fechado: arrastar
         float mid = (w[30] - w[27]) * (w[36] - w[30]) + (w[31] - w[28]) * (w[37] - w[31])
             + (w[32] - w[29]) * (w[38] - w[32]);

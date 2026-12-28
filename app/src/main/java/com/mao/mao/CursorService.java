@@ -58,11 +58,12 @@ public class CursorService extends AccessibilityService {
         pointer.post(() -> { pointer.setVisibility(View.INVISIBLE); hand.setVisibility(View.INVISIBLE); });
     }
 
-    void show(float x, float y, Logic.Pose pose, String fps, float[] img, int point, int mode, int clear) {
+    void show(float x, float y, Logic.Pose pose, String fps, float[] img, int point, int mode, int clear,
+              float[] area) {
         pointer.post(() -> {
             pointer.x = x; pointer.y = y;
             pointer.pinch = pose == Logic.Pose.PINCH;
-            pointer.text = "MAO v5  " + fps + "  " + (pose == Logic.Pose.NONE ? "" : pose.name());
+            pointer.text = "MAO v7  " + fps + "  " + (pose == Logic.Pose.NONE ? "" : pose.name());
             pointer.setVisibility(View.VISIBLE);
             pointer.invalidate();
             hand.setVisibility(mode > 0 ? View.VISIBLE : View.INVISIBLE);
@@ -70,7 +71,7 @@ public class CursorService extends AccessibilityService {
             hand.mode = mode;
             float alpha = 1f - clear * 0.25f;
             if (handParams.alpha != alpha) { handParams.alpha = alpha; windows.updateViewLayout(hand, handParams); }
-            hand.set(img, point, x, y);
+            hand.set(img, point, x, y, area, pose);
         });
     }
 
@@ -177,29 +178,46 @@ public class CursorService extends AccessibilityService {
         private final float[] line = new float[LINES.length * 2];
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         private int point, n;
+        private float[] area;
+        private Logic.Pose pose;
+        private final float[] pos = new float[63];
         private float x, y;
 
         Hand(Context c) { super(c); }
 
-        void set(float[] points, int chosen, float cx, float cy) {
+        void set(float[] points, int chosen, float cx, float cy, float[] box, Logic.Pose now) {
             if (p == null) p = points.clone();
             else for (int i = 0; i < p.length; i++) { // suaviza o tremor das linhas
                 float d = points[i] - p[i];
                 p[i] += d * Math.min(1f, 0.4f + Math.abs(d) * 20f);
             }
-            point = chosen; x = cx; y = cy;
+            point = chosen; x = cx; y = cy; area = box; pose = now;
             invalidate();
         }
 
         @Override protected void onDraw(Canvas c) {
             if (p == null) return;
             float scale = Math.min(getWidth(), getHeight()) * 1.1f;
-            float ox = x * getWidth() - p[3 * point] * scale, oy = y * getHeight() - p[3 * point + 1] * scale;
+            // palma ancorada na própria posição (ponto 5): mexer o indicador não arrasta o desenho
+            float ax = ((p[15] - 0.5f) / area[0] + 0.5f) * getWidth();
+            float ay = ((p[16] - area[2]) / area[1] + 0.5f) * getHeight();
+            for (int j = 0; j < 21; j++) {
+                pos[3 * j] = ax + (p[3 * j] - p[15]) * scale;
+                pos[3 * j + 1] = ay + (p[3 * j + 1] - p[16]) * scale;
+            }
+            // só o indicador estica até a mira
+            if (point == 8 && (pose == Logic.Pose.NONE || pose == Logic.Pose.DRAG || pose == Logic.Pose.PINCH)) {
+                float dx = x * getWidth() - pos[24], dy = y * getHeight() - pos[25];
+                for (int j = 6; j <= 8; j++) {
+                    pos[3 * j] += dx * (j - 5) / 3f;
+                    pos[3 * j + 1] += dy * (j - 5) / 3f;
+                }
+            }
             float palm = (float) Math.hypot(p[27] - p[0], p[28] - p[1]) * scale;
             if (mode == 1) {
                 for (int i = 0; i < LINES.length; i++) {
-                    line[2 * i] = ox + p[3 * LINES[i]] * scale;
-                    line[2 * i + 1] = oy + p[3 * LINES[i] + 1] * scale;
+                    line[2 * i] = pos[3 * LINES[i]];
+                    line[2 * i + 1] = pos[3 * LINES[i] + 1];
                 }
                 stroke.setColor(0xFF00FF66);
                 stroke.setStrokeWidth(5);
@@ -211,17 +229,16 @@ public class CursorService extends AccessibilityService {
             // do fim para o começo: palma primeiro, indicador e polegar por cima
             for (int i = BONES.length - 2; i >= 0; i -= 2) {
                 int a = 3 * BONES[i], b = 3 * BONES[i + 1];
-                float ax = ox + p[a] * scale, ay = oy + p[a + 1] * scale;
-                float bx = ox + p[b] * scale, by = oy + p[b + 1] * scale;
-                float len = Math.max((float) Math.hypot(bx - ax, by - ay), 1);
-                float ex = -(by - ay) / len * palm * 0.12f, ey = (bx - ax) / len * palm * 0.12f;
+                float x1 = pos[a], y1 = pos[a + 1], bx = pos[b], by = pos[b + 1];
+                float len = Math.max((float) Math.hypot(bx - x1, by - y1), 1);
+                float ex = -(by - y1) / len * palm * 0.12f, ey = (bx - x1) / len * palm * 0.12f;
                 for (int s = 0; s < SIDES / 2; s++) {
                     // metade da frente do tubo, com luz por faixa
                     float c0 = (float) Math.cos(Math.PI * s / 3), c1 = (float) Math.cos(Math.PI * (s + 1) / 3);
                     float light = s == 1 ? 1f : s == 0 ? 0.8f : 0.55f;
                     int color = Color.rgb((int) (224 * light), (int) (172 * light), (int) (140 * light));
-                    tri(ax + ex * c0, ay + ey * c0, bx + ex * c0, by + ey * c0, bx + ex * c1, by + ey * c1, color);
-                    tri(ax + ex * c0, ay + ey * c0, bx + ex * c1, by + ey * c1, ax + ex * c1, ay + ey * c1, color);
+                    tri(x1 + ex * c0, y1 + ey * c0, bx + ex * c0, by + ey * c0, bx + ex * c1, by + ey * c1, color);
+                    tri(x1 + ex * c0, y1 + ey * c0, bx + ex * c1, by + ey * c1, x1 + ex * c1, y1 + ey * c1, color);
                 }
             }
             c.drawVertices(Canvas.VertexMode.TRIANGLES, n, verts, 0, null, 0, colors, 0, null, 0, 0, paint);

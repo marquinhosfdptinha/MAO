@@ -295,13 +295,14 @@ public class HandService extends Service {
             float bw = box * (ratio > 1 ? 1f : 1.25f), bh = box * (ratio > 1 ? 1.25f : 1f);
             float nx = Math.max(0, Math.min(1, (at[s][0] - 0.5f) / bw + 0.5f));
             float ny = Math.max(0, Math.min(1, (at[s][1] - 0.55f * ratio) / bh + 0.5f));
+            float[] area = {bw, bh, 0.55f * ratio}; // mesma área do cursor, pra ancorar a palma
             Logic logic = hands[s];
             Logic.Event e = logic.update(Logic.classify(img, w, logic.pose), nx, ny,
                 prefs.getInt("stability", 1), ms);
             cursor.act(e, logic.startX, logic.startY, logic.x, logic.y);
             if (s == 0 || n == 1) {
                 cursor.show(logic.x, logic.y, logic.pose, fps, img, point,
-                    prefs.getInt("view", 1), prefs.getInt("clear", 0));
+                    prefs.getInt("view", 1), prefs.getInt("clear", 0), area);
             }
         }
         for (int s = 0; s < 2; s++) {
