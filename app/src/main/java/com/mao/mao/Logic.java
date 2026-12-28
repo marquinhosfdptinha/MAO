@@ -58,7 +58,7 @@ final class Logic {
     void consume() { done = true; }
 
     Event update(Pose raw, float nx, float ny, int stability, long ms) {
-        if (raw == pose && (pose == Pose.FIST || pose == Pose.DRAG)) {
+        if (raw == pose && (pose == Pose.NONE || pose == Pose.FIST || pose == Pose.DRAG)) {
             float cut = stability == 0 ? 3f : stability == 1 ? 1.5f : stability == 2 ? 0.8f : 0.4f;
             x = fx.filter(nx, cut, ms);
             y = fy.filter(ny, cut, ms);

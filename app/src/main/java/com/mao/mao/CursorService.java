@@ -9,6 +9,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.media.AudioManager;
+import android.os.SystemClock;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
@@ -59,6 +60,7 @@ public class CursorService extends AccessibilityService {
     void show(float x, float y, Logic.Pose pose, String fps, float[] img, int point, int mode, int clear) {
         pointer.post(() -> {
             pointer.x = x; pointer.y = y;
+            pointer.pinch = pose == Logic.Pose.PINCH;
             pointer.text = "MAO v3  " + fps + "  " + (pose == Logic.Pose.NONE ? "" : pose.name());
             pointer.setVisibility(View.VISIBLE);
             pointer.invalidate();
@@ -75,6 +77,10 @@ public class CursorService extends AccessibilityService {
         if (e == Logic.Event.NONE || pointer == null) return;
         pointer.post(() -> {
             float w = pointer.getWidth() - 1, h = pointer.getHeight() - 1;
+            if (e == Logic.Event.CLICK || e == Logic.Event.DOUBLE) {
+                pointer.clickUntil = SystemClock.uptimeMillis() + 180;
+                pointer.invalidate();
+            }
             switch (e) {
                 case CLICK: send(stroke(x * w, y * h, x * w, y * h, 0, 60)); break;
                 case DOUBLE: send(stroke(x * w, y * h, x * w, y * h, 0, 50),
@@ -119,18 +125,39 @@ public class CursorService extends AccessibilityService {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         float x, y;
         String text = "";
+        boolean pinch;
+        long clickUntil;
+        private float gap = 14f;
 
         Pointer(Context c) { super(c); }
 
         @Override protected void onDraw(Canvas c) {
             float px = x * getWidth(), py = y * getHeight();
+            boolean closed = pinch || SystemClock.uptimeMillis() < clickUntil;
+            float target = closed ? 0f : 14f;
+            gap += (target - gap) * 0.5f;
+            if (Math.abs(target - gap) < 0.5f) gap = target;
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setColor(Color.BLACK);
+            paint.setStrokeWidth(10);
+            cross(c, px, py);
+            if (closed) c.drawCircle(px, py, 13, paint);
             paint.setColor(Color.WHITE);
-            c.drawCircle(px, py, 22, paint);
-            paint.setColor(0xFF00B0FF);
-            c.drawCircle(px, py, 14, paint);
+            paint.setStrokeWidth(5);
+            cross(c, px, py);
+            if (closed) c.drawCircle(px, py, 10, paint);
             paint.setTextSize(34);
             paint.setColor(Color.GREEN);
             c.drawText(text, 20, 90, paint);
+            if (gap != target || (closed && !pinch)) postInvalidateOnAnimation();
+        }
+
+        private void cross(Canvas c, float px, float py) {
+            float end = gap + 18;
+            c.drawLine(px - end, py, px - gap, py, paint);
+            c.drawLine(px + gap, py, px + end, py, paint);
+            c.drawLine(px, py - end, px, py - gap, paint);
+            c.drawLine(px, py + gap, px, py + end, paint);
         }
     }
 
